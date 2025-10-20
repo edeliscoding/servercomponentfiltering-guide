@@ -1,103 +1,105 @@
-import Image from "next/image";
+// app/page.jsx
+import { supabase } from './lib/supabaseClient';
+import FilterBar from './components/FilterBar';
+import Link from 'next/link';
 
-export default function Home() {
+export const dynamic = 'force-dynamic'; // ensures it re-renders on query changes
+
+export default async function Page({ searchParams }) {
+  const {
+    search,
+    category,
+    type,
+    experience,
+    minSalary,
+    maxSalary,
+    tags,
+    sort,
+    page = 1,
+  } = searchParams;
+
+  const limit = 5;
+  const offset = (Number(page) - 1) * limit;
+
+  // Build the Supabase query
+  let query = supabase.from('jobs').select('*', { count: 'exact' });
+
+  if (search) query = query.ilike('title', `%${search}%`);
+  if (category) query = query.eq('category', category);
+  if (type) query = query.eq('type', type);
+  if (experience) query = query.eq('experience', experience);
+  if (minSalary) query = query.gte('salary', Number(minSalary));
+  if (maxSalary) query = query.lte('salary', Number(maxSalary));
+  if (tags) {
+    // tags can be comma-separated in URL (e.g. ?tags=React,Next.js)
+    const tagArray = tags.split(',');
+    query = query.contains('tags', tagArray);
+  }
+
+  if (sort === 'salary_asc') query = query.order('salary', { ascending: true });
+  else if (sort === 'salary_desc') query = query.order('salary', { ascending: false });
+  else query = query.order('created_at', { ascending: false });
+
+  const { data: jobs, count, error } = await query.range(offset, offset + limit - 1);
+
+  if (error) console.error(error);
+
+  const totalPages = Math.ceil((count || 0) / limit);
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.js
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <main className="max-w-5xl mx-auto p-6">
+      <h1 className="text-2xl font-bold mb-4">Server Component Job Filters</h1>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+      {/* Filters */}
+      <FilterBar currentParams={searchParams} />
+
+      {/* Job list */}
+      <div className="grid gap-4 mt-6">
+        {jobs?.length ? (
+          jobs.map((job) => (
+            <div key={job.id} className="border p-4 rounded">
+              <h2 className="font-semibold">{job.title}</h2>
+              <p>{job.category} • {job.type}</p>
+              <p>${job.salary} • {job.experience}</p>
+              <div className="flex flex-wrap gap-1 mt-1">
+                {job.tags?.map((t) => (
+                  <span key={t} className="text-xs bg-gray-100 px-2 py-1 rounded">{t}</span>
+                ))}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="text-gray-500">No results found.</p>
+        )}
+      </div>
+
+      {/* Pagination */}
+      <div className="flex justify-between mt-6">
+     <Link
+  href={{
+    pathname: '/',
+    query: {
+      ...Object.fromEntries(Object.entries(searchParams || {})),
+      page: Math.max(1, Number(page) - 1),
+    },
+  }}
+  className={`border px-4 py-2 rounded ${page <= 1 ? 'opacity-50 pointer-events-none' : ''}`}
+>
+  Prev
+</Link>
+        <span>Page {page} of {totalPages}</span>
+        <Link
+          href={{
+            pathname: '/',
+            query: {...Object.fromEntries(Object.entries(searchParams || {})),
+           page: Math.min(totalPages, Number(page) + 1),
+          },
+        }}
+          className={`border px-4 py-2 rounded ${page >= totalPages ? 'opacity-50 pointer-events-none' : ''}`}
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+          Next
+        </Link>
+      </div>
+    </main>
   );
 }
